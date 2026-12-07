@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:math' show Random;
 
 import 'package:liquify/parser.dart';
@@ -20,16 +19,20 @@ class LayoutTag extends AbstractTag with CustomTagParser, AsyncTag {
     if (content.isEmpty) {
       throw Exception('LayoutTag requires a name as first argument');
     }
-    if (content.first is Literal) {
-      layoutName = (content.first as Literal).value as String;
-    } else if (content.first is Identifier) {
-      layoutName = (content.first as Identifier).name;
-    }
 
-    layoutName = (evaluator.evaluate(content.first));
-    layoutName = evaluator.tmpResult(parseInput(layoutName));
+    layoutName = evaluator.evaluate(content.first);
+    layoutName = evaluator.tmpResult(
+      parseInput(layoutName, config: evaluator.context.config),
+    );
 
-    return buildLayout(evaluator, layoutName.trim(), false);
+    final name = layoutName.trim();
+    final (layoutEvaluator, mergedAst) = _buildLayout(
+      evaluator,
+      name,
+      evaluator.resolveAndParseTemplate(name),
+    );
+    layoutEvaluator.evaluateNodes(mergedAst);
+    _logger.info('Layout evaluation complete');
   }
 
   @override
@@ -38,14 +41,23 @@ class LayoutTag extends AbstractTag with CustomTagParser, AsyncTag {
     Buffer buffer,
   ) async {
     _logger.info('Starting layout evaluation');
-    if (content.first is Literal) {
-      layoutName = (content.first as Literal).value as String;
-    } else if (content.first is Identifier) {
-      layoutName = (content.first as Identifier).name;
+    if (content.isEmpty) {
+      throw Exception('LayoutTag requires a name as first argument');
     }
 
-    layoutName = await evaluator.tmpResultAsync(parseInput(layoutName));
-    return await buildLayout(evaluator, layoutName.trim(), true);
+    layoutName = await evaluator.evaluateAsync(content.first);
+    layoutName = await evaluator.tmpResultAsync(
+      parseInput(layoutName, config: evaluator.context.config),
+    );
+
+    final name = layoutName.trim();
+    final (layoutEvaluator, mergedAst) = _buildLayout(
+      evaluator,
+      name,
+      await evaluator.resolveAndParseTemplateAsync(name),
+    );
+    await layoutEvaluator.evaluateNodesAsync(mergedAst);
+    _logger.info('Layout evaluation complete');
   }
 
   @override
@@ -79,15 +91,24 @@ class LayoutTag extends AbstractTag with CustomTagParser, AsyncTag {
         });
   }
 
-  FutureOr<void> buildLayout(
+  /// Prepares the layout at [layoutName], already parsed into [layoutNodes],
+  /// to render into the current buffer of [evaluator],
+  /// with the `block` tags in this tag's body
+  /// overriding the layout's blocks of the same name.
+  ///
+  /// Returns the evaluator to render with, which can read the variables
+  /// of [evaluator] and those passed as named arguments to this tag,
+  /// and the nodes to render.
+  ///
+  /// Throws an [Exception] if the layout can't be analyzed.
+  (Evaluator, List<ASTNode>) _buildLayout(
     Evaluator evaluator,
-    String layoutName, [
-    bool isAsync = false,
-  ]) async {
+    String layoutName,
+    List<ASTNode> layoutNodes,
+  ) {
     final layoutEvaluator = evaluator.createInnerEvaluatorWithBuffer(
       evaluator.currentBuffer,
     );
-    layoutEvaluator.context.setRoot(evaluator.context.getRoot());
     layoutEvaluator.context.merge(evaluator.context.all());
 
     // Process variables from layout tag arguments
@@ -96,11 +117,15 @@ class LayoutTag extends AbstractTag with CustomTagParser, AsyncTag {
       _logger.info('Setting variable ${arg.identifier.name} = $value');
       layoutEvaluator.context.setVariable(arg.identifier.name, value);
     }
-    // Create a template analyzer with the root from the context
-    final analyzer = TemplateAnalyzer(evaluator.context.getRoot());
 
     // First analyze the layout template
-    final analysis = analyzer.analyzeTemplate(layoutName).last;
+    final analyzer = TemplateAnalyzer(
+      evaluator.context.getRoot(),
+      evaluator.context.config,
+    );
+    final analysis = analyzer
+        .analyzeTemplate(layoutName, initialNodes: layoutNodes)
+        .last;
     final layoutStructure = analysis.structures[layoutName];
 
     if (layoutStructure == null) {
@@ -137,14 +162,7 @@ class LayoutTag extends AbstractTag with CustomTagParser, AsyncTag {
       overrides: blocks,
     );
 
-    // Evaluate the merged AST
     _logger.info('Evaluating merged AST');
-    if (isAsync) {
-      await layoutEvaluator.evaluateNodesAsync(mergedAst);
-    } else {
-      layoutEvaluator.evaluateNodes(mergedAst);
-    }
-
-    _logger.info('Layout evaluation complete');
+    return (layoutEvaluator, mergedAst);
   }
 }

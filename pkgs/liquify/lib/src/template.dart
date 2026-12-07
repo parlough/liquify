@@ -1,6 +1,5 @@
 import 'package:liquify/parser.dart' as parser;
 import 'package:liquify/parser.dart';
-import 'package:liquify/src/fs.dart';
 import 'package:liquify/src/render_target.dart';
 
 /// A compiled Liquid template that can be rendered with data.
@@ -36,12 +35,15 @@ class Template {
 
   /// Creates a new Template instance from a file.
   ///
-  /// [templateName] is the name or path of the template to be rendered.
-  /// [root] is the Root object used for resolving templates.
-  /// [data] is an optional map of variables to be used in the template evaluation.
-  /// [_config] is an optional delimiter configuration for custom delimiters.
-  /// [environment] is an optional custom Environment instance to use.
-  /// [environmentSetup] is an optional callback to configure the environment with custom filters/tags.
+  /// - [templateName] is the name or path of the template to be rendered.
+  /// - [root] is the `Root` object used for resolving templates,
+  ///   both this one and those loaded by tags such as `render`.
+  ///   It takes priority over the root of [environment],
+  ///   but `environmentSetup` can replace it.
+  /// - [data] is an optional map of variables to be used in the template evaluation.
+  /// - [_config] is an optional delimiter configuration for custom delimiters.
+  /// - [environment] is an optional custom Environment instance to use.
+  /// - [environmentSetup] is an optional callback to configure the environment with custom filters/tags.
   Template.fromFile(
     String templateName,
     Root root, {
@@ -51,17 +53,20 @@ class Template {
     void Function(Environment)? environmentSetup,
   }) : _templateContent = root.resolve(templateName).content,
        _evaluator = Evaluator(
-         _createEnvironment(data, environment, environmentSetup)..setRoot(root),
+         _createEnvironment(data, root, environment, environmentSetup),
        );
 
   /// Creates a new Template instance from a string.
   ///
-  /// [input] is the string content of the template.
-  /// [data] is an optional map of variables to be used in the template evaluation.
-  /// [_config] is an optional delimiter configuration for custom delimiters.
-  /// [root] is an optional Root object used for resolving templates.
-  /// [environment] is an optional custom Environment instance to use.
-  /// [environmentSetup] is an optional callback to configure the environment with custom filters/tags.
+  /// - [input] is the string content of the template.
+  /// - [data] is an optional map of variables to be used in the template evaluation.
+  /// - [_config] is an optional delimiter configuration for custom delimiters.
+  /// - [root] is an optional `Root` object used for
+  ///   resolving templates loaded by tags such as `render`.
+  ///   It takes priority over the root of [environment],
+  ///   but `environmentSetup` can replace it.
+  /// - [environment] is an optional custom Environment instance to use.
+  /// - [environmentSetup] is an optional callback to configure the environment with custom filters/tags.
   ///
   /// ## Example with Standard Delimiters
   ///
@@ -92,7 +97,7 @@ class Template {
     void Function(Environment)? environmentSetup,
   }) : _templateContent = input,
        _evaluator = Evaluator(
-         _createEnvironment(data, environment, environmentSetup)..setRoot(root),
+         _createEnvironment(data, root, environment, environmentSetup),
        );
 
   /// Renders the template with the current context.
@@ -176,6 +181,7 @@ class Template {
   /// Helper method to create an environment based on the provided parameters.
   static Environment _createEnvironment(
     Map<String, dynamic> data,
+    Root? root,
     Environment? environment,
     void Function(Environment)? environmentSetup,
   ) {
@@ -189,6 +195,9 @@ class Template {
       // Create a new environment with the data
       env = Environment(data);
     }
+
+    // Set before environmentSetup runs, so that it can replace the root.
+    if (root != null) env.setRoot(root);
 
     // Apply any environment setup callback
     if (environmentSetup != null) {

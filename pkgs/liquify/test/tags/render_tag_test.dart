@@ -1,74 +1,42 @@
-import 'package:file/memory.dart';
 import 'package:liquify/src/context.dart';
 import 'package:liquify/src/evaluator.dart';
-import 'package:liquify/src/fs.dart';
+import 'package:liquify/src/roots/map_root.dart';
 import '../support/shared.dart';
 import '../support/golden_harness.dart';
 
 void main() {
   late Evaluator evaluator;
-  late MemoryFileSystem fileSystem;
-  late FileSystemRoot root;
+  late Map<String, String> templates;
 
   setUp(() {
     evaluator = Evaluator(Environment());
-    fileSystem = MemoryFileSystem();
-    root = FileSystemRoot('/templates', fileSystem: fileSystem);
-    evaluator.context.setRoot(root);
-
-    // Set up some mock templates
-    fileSystem.file('/templates/simple.liquid')
-      ..createSync(recursive: true)
-      ..writeAsStringSync('Hello, {{ name }}!');
-    fileSystem.file('/templates/with_vars.liquid')
-      ..createSync(recursive: true)
-      ..writeAsStringSync('{{ greeting }}, {{ person }}!');
-    fileSystem.file('/templates/for_loop.liquid')
-      ..createSync(recursive: true)
-      ..writeAsStringSync('{% for item in items %}{{ item }} {% endfor %}');
-    fileSystem.file('/templates/nested.liquid')
-      ..createSync(recursive: true)
-      ..writeAsStringSync('{% render "simple.liquid" name: "World" %}');
-    fileSystem.file('/templates/with_product.liquid')
-      ..createSync(recursive: true)
-      ..writeAsStringSync('Product: {{ product.title }}');
-
-    // Templates for scope isolation testing
-    fileSystem.file('/templates/assign_inside.liquid')
-      ..createSync(recursive: true)
-      ..writeAsStringSync('{% assign secret = "leaked" %}{{ passed_var }}');
-    fileSystem.file('/templates/try_global.liquid')
-      ..createSync(recursive: true)
-      ..writeAsStringSync('Global: {{ global_var }}');
-    fileSystem.file('/templates/modify_passed.liquid')
-      ..createSync(recursive: true)
-      ..writeAsStringSync(
-        '{% assign passed_var = "modified" %}Modified: {{ passed_var }}',
-      );
-    fileSystem.file('/templates/nested_assigns.liquid')
-      ..createSync(recursive: true)
-      ..writeAsStringSync('''
+    templates = {
+      'simple.liquid': 'Hello, {{ name }}!',
+      'with_vars.liquid': '{{ greeting }}, {{ person }}!',
+      'for_loop.liquid': '{% for item in items %}{{ item }} {% endfor %}',
+      'nested.liquid': '{% render "simple.liquid" name: "World" %}',
+      'with_product.liquid': 'Product: {{ product.title }}',
+      'assign_inside.liquid': '{% assign secret = "leaked" %}{{ passed_var }}',
+      'try_global.liquid': 'Global: {{ global_var }}',
+      'modify_passed.liquid':
+          '{% assign passed_var = "modified" %}Modified: {{ passed_var }}',
+      'nested_assigns.liquid': '''
 {% assign nested_var = "from_nested" %}
 {% assign original_var = "overwritten_in_nested" %}
 Nested: {{ nested_var }}
-''');
-    fileSystem.file('/templates/global_access.liquid')
-      ..createSync(recursive: true)
-      ..writeAsStringSync(
-        '{% assign global_test = "should_not_leak" %}Accessing: {{ global_test }}',
-      );
-
-    // Add navigation component template
-    fileSystem.file('/templates/components/navigation.liquid')
-      ..createSync(recursive: true)
-      ..writeAsStringSync('''{% comment %}Navigation Component
+''',
+      'global_access.liquid':
+          '{% assign global_test = "should_not_leak" %}Accessing: {{ global_test }}',
+      'components/navigation.liquid': '''{% comment %}Navigation Component
 Usage:
 {% render 'components/navigation' %}
 {% render 'components/navigation', current_page: 'posts' %}
 Parameters:
 - current_page: Optional current page for highlighting active nav items
 {% endcomment %}
-''');
+''',
+    };
+    evaluator.context.setRoot(MapRoot(templates));
   });
 
   tearDown(() {
@@ -126,13 +94,7 @@ Parameters:
       });
 
       test('throws exception for non-existent template', () async {
-        // Create a root that throws on missing templates
-        final throwingRoot = FileSystemRoot(
-          '/templates',
-          fileSystem: fileSystem,
-          throwOnMissing: true,
-        );
-        evaluator.context.setRoot(throwingRoot);
+        evaluator.context.setRoot(MapRoot(templates, throwOnMissing: true));
 
         await testParser('{% render "non_existent.liquid" %}', (document) {
           expect(
@@ -193,9 +155,7 @@ Parameters:
       });
 
       test('handles recursive rendering', () async {
-        fileSystem.file('/templates/recursive.liquid')
-          ..createSync(recursive: true)
-          ..writeAsStringSync('''
+        templates['recursive.liquid'] = '''
           {% if depth > 0 %}
             Depth: {{ depth }}
             {% assign new_depth = depth | minus: 1 %}
@@ -203,7 +163,7 @@ Parameters:
           {% else %}
             Bottom reached
           {% endif %}
-          ''');
+          ''';
 
         await testParser('{% render "recursive.liquid" depth: 3 %}', (
           document,
@@ -328,13 +288,11 @@ Parameters:
           evaluator.context.setVariable('category', 'parent_category');
 
           // Create a template that uses these variable names
-          fileSystem.file('/templates/variable_override.liquid')
-            ..createSync(recursive: true)
-            ..writeAsStringSync('''
+          templates['variable_override.liquid'] = '''
 Name: {{ name }}
 Category: {{ category }}
 Parent var: {{ parent_only }}
-''');
+''';
 
           await testParser(
             '''
@@ -389,13 +347,11 @@ Parent var: {{ parent_only }}
       test('nested render calls maintain isolation', () async {
         evaluator.context.setVariable('original_var', 'parent_value');
 
-        fileSystem.file('/templates/nested_render.liquid')
-          ..createSync(recursive: true)
-          ..writeAsStringSync('''
+        templates['nested_render.liquid'] = '''
 Middle: {{ original_var }}
 {% render "nested_assigns.liquid" %}
 After nested: {{ nested_var }}{{ original_var }}
-''');
+''';
 
         await testParser(
           '''
@@ -423,15 +379,13 @@ After nested: {{ nested_var }}{{ original_var }}
       test('forloop variables in render do not leak', () async {
         evaluator.context.setVariable('items', ['a', 'b', 'c']);
 
-        fileSystem.file('/templates/forloop_template.liquid')
-          ..createSync(recursive: true)
-          ..writeAsStringSync('''
+        templates['forloop_template.liquid'] = '''
 {% for item in items %}
   Item: {{ item }}
   Index: {{ forloop.index }}
 {% endfor %}
 Outside loop: {{ forloop.index }}{{ item }}
-''');
+''';
 
         await testParser(
           '''
@@ -455,26 +409,22 @@ Outside loop: {{ forloop.index }}{{ item }}
         evaluator.context.setVariable('level', 'root');
         evaluator.context.setVariable('shared', 'root_shared');
 
-        fileSystem.file('/templates/level1.liquid')
-          ..createSync(recursive: true)
-          ..writeAsStringSync('''
+        templates['level1.liquid'] = '''
 L1 level: {{ level }}
 L1 shared: {{ shared }}
 {% assign level = "level1" %}
 {% assign l1_only = "level1_var" %}
 {% render "level2.liquid" shared: shared %}
 L1 after: {{ level }}{{ l1_only }}
-''');
+''';
 
-        fileSystem.file('/templates/level2.liquid')
-          ..createSync(recursive: true)
-          ..writeAsStringSync('''
+        templates['level2.liquid'] = '''
 L2 level: {{ level }}
 L2 shared: {{ shared }}
 L2 l1_only: {{ l1_only }}
 {% assign level = "level2" %}
 {% assign l2_only = "level2_var" %}
-''');
+''';
 
         await testParser(
           '''
@@ -517,13 +467,11 @@ L2 l1_only: {{ l1_only }}
           {'name': 'item2', 'value': 2},
         ]);
 
-        fileSystem.file('/templates/item_processor.liquid')
-          ..createSync(recursive: true)
-          ..writeAsStringSync('''
+        templates['item_processor.liquid'] = '''
 Processing: {{ item.name }}
 {% assign processed = item.value | times: 2 %}
 Result: {{ processed }}
-''');
+''';
 
         await testParser(
           '''
@@ -590,13 +538,7 @@ Result: {{ processed }}
       });
 
       test('throws exception for non-existent template', () async {
-        // Create a root that throws on missing templates
-        final throwingRoot = FileSystemRoot(
-          '/templates',
-          fileSystem: fileSystem,
-          throwOnMissing: true,
-        );
-        evaluator.context.setRoot(throwingRoot);
+        evaluator.context.setRoot(MapRoot(templates, throwOnMissing: true));
 
         await testParser('{% render "non_existent.liquid" %}', (
           document,
@@ -659,9 +601,7 @@ Result: {{ processed }}
       });
 
       test('handles recursive rendering', () async {
-        fileSystem.file('/templates/recursive.liquid')
-          ..createSync(recursive: true)
-          ..writeAsStringSync('''
+        templates['recursive.liquid'] = '''
           {% if depth > 0 %}
             Depth: {{ depth }}
             {% assign new_depth = depth | minus: 1 %}
@@ -669,7 +609,7 @@ Result: {{ processed }}
           {% else %}
             Bottom reached
           {% endif %}
-          ''');
+          ''';
 
         await testParser('{% render "recursive.liquid" depth: 3 %}', (
           document,
@@ -796,13 +736,11 @@ Result: {{ processed }}
           evaluator.context.setVariable('category', 'parent_category');
 
           // Create a template that uses these variable names
-          fileSystem.file('/templates/variable_override.liquid')
-            ..createSync(recursive: true)
-            ..writeAsStringSync('''
+          templates['variable_override.liquid'] = '''
 Name: {{ name }}
 Category: {{ category }}
 Parent var: {{ parent_only }}
-''');
+''';
 
           await testParser(
             '''
@@ -858,26 +796,22 @@ Parent var: {{ parent_only }}
         evaluator.context.setVariable('level', 'root');
         evaluator.context.setVariable('shared', 'root_shared');
 
-        fileSystem.file('/templates/level1.liquid')
-          ..createSync(recursive: true)
-          ..writeAsStringSync('''
+        templates['level1.liquid'] = '''
 L1 level: {{ level }}
 L1 shared: {{ shared }}
 {% assign level = "level1" %}
 {% assign l1_only = "level1_var" %}
 {% render "level2.liquid" shared: shared %}
 L1 after: {{ level }}{{ l1_only }}
-''');
+''';
 
-        fileSystem.file('/templates/level2.liquid')
-          ..createSync(recursive: true)
-          ..writeAsStringSync('''
+        templates['level2.liquid'] = '''
 L2 level: {{ level }}
 L2 shared: {{ shared }}
 L2 l1_only: {{ l1_only }}
 {% assign level = "level2" %}
 {% assign l2_only = "level2_var" %}
-''');
+''';
 
         await testParser(
           '''
@@ -920,13 +854,11 @@ L2 l1_only: {{ l1_only }}
           {'name': 'item2', 'value': 2},
         ]);
 
-        fileSystem.file('/templates/item_processor.liquid')
-          ..createSync(recursive: true)
-          ..writeAsStringSync('''
+        templates['item_processor.liquid'] = '''
 Processing: {{ item.name }}
 {% assign processed = item.value | times: 2 %}
 Result: {{ processed }}
-''');
+''';
 
         await testParser(
           '''
@@ -961,15 +893,13 @@ Result: {{ processed }}
           {'name': 'item2', 'value': 2},
         ]);
 
-        fileSystem.file('/templates/item_processor.liquid')
-          ..createSync(recursive: true)
-          ..writeAsStringSync('''
+        templates['item_processor.liquid'] = '''
 {% if not items %}
 No parent scoped items
 {% else %}
 Has parent scoped items
 {% endif %}
-''');
+''';
 
         await testParser(
           '''

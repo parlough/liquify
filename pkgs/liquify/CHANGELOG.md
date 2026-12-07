@@ -1,3 +1,32 @@
+## 2.0.0-wip.3
+
+### Breaking Changes
+
+- Remove dependency on `file` and add dependency on `path`.
+- Remove `FSystemRoot`. Use `FileSystemRoot` instead.
+- Remove the `fileSystem` and `base` parameters of `FileSystemRoot`, which now reads from the local file system with `dart:io` instead of `package:file`. For in-memory templates, use a `MapRoot`.
+- `FileSystemRoot` now throws an `UnsupportedError` when created on platforms without `dart:io`, such as the web. Use a `MapRoot` there, or extend `Root`.
+- Replace `FileSystemRoot.baseDir` with `basePath`, a `String`, and rename `Source.file` to `uri`.
+- Remove `Source.root`. Change `Source(uri, content, root)` to `Source(uri, content)`.
+- Mark `Source`, `MapRoot`, and `FileSystemRoot` as `final`. To load templates from another source, extend `Root` instead.
+- `MapRoot` and `FileSystemRoot` now resolve paths the same way:
+  - A path is normalized first, so `./header` and `partials/../header` both match `header`. `MapRoot` keys should be relative paths without `.` or `..` segments, such as `partials/header.liquid`.
+  - The path itself is tried first, then, if it has no extension, the path with each extension appended in order. A leading `.`, as in `.header`, doesn't start an extension.
+  - Absolute paths, paths that climb out of the root with `..`, even if they climb back in, and paths that can only name a directory, such as `''` or `partials/`, are treated as missing. So `FileSystemRoot` can no longer load files outside `basePath`. To load a template by its absolute path, make it relative to `basePath` first.
+  - Paths use `/` as the separator. On Windows, `FileSystemRoot` also accepts `\`.
+- `FileSystemRoot` now makes its base directory absolute when it's created, so later changes to the working directory don't affect it. `basePath` and `Source.uri` are now always absolute.
+- `MapRoot` and `FileSystemRoot` now throw an `ArgumentError` for an invalid extension, such as `liquid`, `.`, or one containing `/` or `\`, and copy the `extensions` list.
+- The `render`, `include`, and `layout` tags now throw a `StateError` when no `Root` is set, instead of a generic `Exception`.
+
+### Bug Fixes
+
+- Templates from `Liquid.parse`, `renderString`, and `renderStringAsync` now load partials from the `Liquid` root when no other root is set, like those from `parseFile`.
+- `Template.parse` and `Template.fromFile` no longer replace a root set by `environmentSetup`, or remove the root of the passed `environment` when no `root` is given.
+- A synchronous `render()` now throws errors from `layout` tags instead of reporting them as uncaught asynchronous errors.
+- `renderAsync` now loads a layout named by a variable, such as `{% layout name %}`, like `render()` does.
+- `layout` tags now parse the layout, and the layouts it extends, with the template's custom delimiters.
+- A missing layout now throws the root's `TemplateNotFoundException` instead of a generic `Exception`, and `renderAsync` loads the layout with `Root.resolveAsync`.
+
 ## 2.0.0-wip.2
 
 - Rebuild the playground in Jaspr with syntax highlighting and shareable workspace links.

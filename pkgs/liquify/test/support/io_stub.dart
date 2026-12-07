@@ -20,12 +20,9 @@ class Directory extends _Path {
   Directory(super.path);
 
   static final Directory current = Directory('.');
-  static final Directory systemTemp = Directory('/tmp');
 
   Directory get parent => Directory(path == '/' ? '/' : '/');
   bool existsSync() => false;
   void createSync({bool recursive = false}) {}
   Directory get absolute => this;
-  Directory createTempSync(String prefix) => this;
-  void deleteSync({bool recursive = false}) {}
 }

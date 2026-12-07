@@ -1,36 +1,33 @@
-import 'package:file/memory.dart';
 import 'package:liquify/src/context.dart';
 import 'package:liquify/src/evaluator.dart';
-import 'package:liquify/src/fs.dart';
+import 'package:liquify/src/roots/map_root.dart';
 import '../support/shared.dart';
 import '../support/golden_harness.dart';
 
 void main() {
   late Evaluator evaluator;
-  late MemoryFileSystem fileSystem;
-  late FileSystemRoot root;
 
   setUp(() {
     evaluator = Evaluator(Environment());
-    fileSystem = MemoryFileSystem();
-    root = FileSystemRoot('/templates', fileSystem: fileSystem);
-    evaluator.context.setRoot(root);
-
-    // Set up default layout template
-    fileSystem.file('/templates/default-layout.liquid')
-      ..createSync(recursive: true)
-      ..writeAsStringSync('''
+    evaluator.context.setRoot(
+      MapRoot({
+        'default-layout.liquid': '''
 Header
 {% block content %}Default content{% endblock %}
-Footer''');
-
-    // Set up multi-block layout template
-    fileSystem.file('/templates/multi-block-layout.liquid')
-      ..createSync(recursive: true)
-      ..writeAsStringSync('''
+Footer''',
+        'multi-block-layout.liquid': '''
 {% block header %}Default Header{% endblock %}
 {% block content %}Default Content{% endblock %}
-{% block footer %}Default Footer{% endblock %}''');
+{% block footer %}Default Footer{% endblock %}''',
+        'layouts/nested.liquid': '''
+{% layout "default-layout.liquid" %}
+{% block header %}{{ page_title | upcase }}{% endblock %}
+{% block content %}
+  <h1>{{ page_title }}</h1>
+  {% block subcontent %}Default subcontent{% endblock %}
+{% endblock %}''',
+      }),
+    );
   });
 
   tearDown(() {
@@ -136,17 +133,6 @@ Footer'''
       });
 
       test('nested layouts with multiple blocks and variables', () async {
-        // Set up nested layout template
-        fileSystem.file('/templates/layouts/nested.liquid')
-          ..createSync(recursive: true)
-          ..writeAsStringSync('''
-{% layout "default-layout.liquid" %}
-{% block header %}{{ page_title | upcase }}{% endblock %}
-{% block content %}
-  <h1>{{ page_title }}</h1>
-  {% block subcontent %}Default subcontent{% endblock %}
-{% endblock %}''');
-
         await testParser(
           '''
       {% layout "layouts/nested.liquid", page_title: "Welcome" %}
@@ -264,17 +250,6 @@ Footer'''
       });
 
       test('nested layouts with multiple blocks and variables', () async {
-        // Set up nested layout template
-        fileSystem.file('/templates/layouts/nested.liquid')
-          ..createSync(recursive: true)
-          ..writeAsStringSync('''
-{% layout "default-layout.liquid" %}
-{% block header %}{{ page_title | upcase }}{% endblock %}
-{% block content %}
-  <h1>{{ page_title }}</h1>
-  {% block subcontent %}Default subcontent{% endblock %}
-{% endblock %}''');
-
         await testParser(
           '''
       {% layout "layouts/nested.liquid", page_title: "Welcome" %}

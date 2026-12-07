@@ -1,25 +1,17 @@
-import 'package:file/memory.dart';
-import 'package:liquify/src/context.dart';
 import 'package:liquify/src/evaluator.dart';
-import 'package:liquify/src/fs.dart';
+import 'package:liquify/liquify.dart';
 import 'package:test/test.dart';
 import '../support/shared.dart';
 
 void main() {
   late Evaluator evaluator;
-  late MemoryFileSystem fileSystem;
-  late FileSystemRoot root;
 
   setUp(() {
     evaluator = Evaluator(Environment());
-    fileSystem = MemoryFileSystem();
-    root = FileSystemRoot('/templates', fileSystem: fileSystem);
-    evaluator.context.setRoot(root);
-
-    // Set up base layout template
-    fileSystem.file('/templates/layouts/base.liquid')
-      ..createSync(recursive: true)
-      ..writeAsStringSync('''
+    evaluator.context.setRoot(
+      MapRoot({
+        // Base layout template
+        'layouts/base.liquid': '''
 <!DOCTYPE html>
 <html>
 <head>
@@ -38,24 +30,22 @@ void main() {
   </footer>
   <script src="/main.js"></script>
 </body>
-</html>''');
+</html>''',
 
-    // Set up post layout template
-    fileSystem.file('/templates/layouts/post.liquid')
-      ..createSync(recursive: true)
-      ..writeAsStringSync('''
+        // Post layout template
+        'layouts/post.liquid': '''
 {% layout "layouts/base.liquid" %}
 {% block title %}Post Title{% endblock %}
 {% block content %}Post Content{% endblock %}
-''');
+''',
 
-    // Set up actual post template
-    fileSystem.file('/templates/posts/hello-world.liquid')
-      ..createSync(recursive: true)
-      ..writeAsStringSync('''
+        // Actual post template
+        'posts/hello-world.liquid': '''
 {% layout "layouts/post.liquid" %}
 {% block content %}Hello, World!{% endblock %}
-''');
+''',
+      }),
+    );
   });
 
   tearDown(() {

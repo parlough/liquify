@@ -1,5 +1,5 @@
 import 'package:liquify/parser.dart';
-import 'package:liquify/src/fs.dart';
+import 'package:liquify/src/roots/missing_root.dart';
 import 'package:liquify/src/util.dart';
 
 import 'block_info.dart';
@@ -22,11 +22,16 @@ import 'template_structure.dart';
 /// final structure = analysis.structures['path/to/template.liquid'];
 /// ```
 class TemplateAnalyzer {
-  /// The root directory context for resolving template paths.
+  /// The root that templates are loaded from.
   ///
-  /// When provided, the analyzer uses this to locate and read template files.
+  /// When provided, the analyzer uses this to load templates by path.
   /// If null, the analyzer can only work with explicitly provided template content.
   final Root? root;
+
+  /// The configuration to parse templates with, such as custom delimiters.
+  ///
+  /// If null, the standard Liquid delimiters are used.
+  final LiquidConfig? config;
 
   /// Logger instance for debugging and tracing template analysis.
   final Logger logger = Logger('TemplateAnalyzer');
@@ -39,12 +44,18 @@ class TemplateAnalyzer {
   /// Key is the template path, value is the parsed nodes.
   final Map<String, List<ASTNode>> _parseCache = {};
 
-  /// Creates a new template analyzer with an optional root directory context.
+  /// Creates a new template analyzer that loads templates from [root]
+  /// and parses them with [config].
   ///
-  /// The [root] parameter provides the context for resolving template paths and
-  /// reading template content. If not provided, the analyzer can only work with
-  /// explicitly provided template content through [initialNodes].
-  TemplateAnalyzer([this.root]);
+  /// If [root] isn't provided, the analyzer can only work with
+  /// explicitly provided template content through `initialNodes`.
+  TemplateAnalyzer([this.root, this.config]);
+
+  /// Returns the template at [path], loaded from [root].
+  ///
+  /// Throws a [StateError] if [root] is `null`.
+  Source _resolve(String path) =>
+      (root ?? (throw missingRootError(path))).resolve(path);
 
   /// Clears all cached analysis results.
   ///
@@ -91,14 +102,15 @@ class TemplateAnalyzer {
     final analysis = TemplateAnalysis();
     if (root == null && initialNodes == null) {
       analysis.warnings.add(
-        'No root directory set and no initial nodes provided',
+        'No Root is set and no initial nodes were provided',
       );
       yield analysis;
       return;
     }
     try {
       final nodes =
-          initialNodes ?? parseInput(root!.resolve(templatePath).content);
+          initialNodes ??
+          parseInput(_resolve(templatePath).content, config: config);
 
       for (final structure in _analyzeStructure(
         templatePath,
@@ -170,8 +182,8 @@ class TemplateAnalyzer {
             if (_parseCache.containsKey(parentPath)) {
               parentNodes = _parseCache[parentPath]!;
             } else {
-              final parentSource = root!.resolve(parentPath);
-              parentNodes = parseInput(parentSource.content);
+              final parentSource = _resolve(parentPath);
+              parentNodes = parseInput(parentSource.content, config: config);
               _parseCache[parentPath] = parentNodes;
             }
 
